@@ -21,7 +21,7 @@ Each experiment lives on its own branch and is merged through a pull request.
 
 ## Run
 
-Requires Docker Desktop. The code arrives with experiment 00.
+Requires Docker Desktop.
 
     docker compose up -d --build api
     docker compose run --rm k6 run /scripts/00-first-test.js

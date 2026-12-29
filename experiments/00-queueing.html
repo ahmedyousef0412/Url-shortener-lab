@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تجربة الطابور</title>
+<meta name="claude:search" content="ملخص تجربة load testing بالعربي عن الطابور (queueing): ليه الـ latency بتزيد والـ throughput ثابت. فيها رسم بالأعمدة، جدول التوقع والنتيجة، شرح Little's Law، والحلول وتمن كل حل. Arabic lab notes on queueing, k6 and Little's Law.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#04140d);--ink:light-dark(#0b0f0d,#eef7f2);--line:light-dark(#cfd6d2,#24463a);--green:light-dark(#00a86b,#006b45);--on:light-dark(#04140d,#fff);--pink:light-dark(#ffd6e0,#4a1f2c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.8 "IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif;overflow-x:clip}
+section{padding:clamp(28px,4vw,52px) max(5vw,16px)}section>*{max-width:1000px;margin-inline:auto}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.3;margin-block:0 12px}h2{font-size:26px;line-height:1.4;margin-block:0 14px}p{margin-block:0 14px}
+bdi{white-space:nowrap}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}
+th,td{text-align:start;padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}thead th{border-bottom:2px solid var(--ink)}
+.num th,.num td{text-align:center;white-space:nowrap}.miss{background:var(--pink);font-weight:700}
+@media(max-width:600px){body{font-size:16px}th,td{padding:10px 8px}table{font-size:15px}}
+</style></head><body>
+
+<style>
+.hero{background:var(--green);color:var(--on)}
+.bars{display:grid;gap:16px;margin-top:26px}
+.row{display:grid;grid-template-columns:100px 1fr;gap:14px;align-items:center}
+.track{display:flex;align-items:center;gap:10px}.bar{display:flex;height:38px;flex:none}
+.work{background:var(--on)}.wait{background:var(--pink)}
+.key{display:flex;gap:24px;flex-wrap:wrap;margin-top:20px}.key span::before{content:"";display:inline-block;width:16px;height:16px;margin-inline-end:8px;vertical-align:-2px;background:var(--c)}
+@media(max-width:600px){.row{grid-template-columns:96px 1fr}}
+</style>
+<section class="hero">
+<h1>المستخدمين زادوا، فالانتظار هو اللي زاد</h1>
+<p>السيرفر بيشغّل 10 طلبات بس في نفس الوقت، وكل طلب بياخد 100 مللي ثانية. أقصى سرعة ليه 100 طلب في الثانية، وأي زيادة بتقف في طابور.</p>
+<div class="bars" id="bars" role="img" aria-label="الوقت لكل طلب: 100 مللي ثانية مع 5 و10 مستخدمين، 500 مع 50 مستخدم، 5020 مع 500 مستخدم"></div>
+<div class="key"><span style="--c:var(--on)">وقت الشغل</span><span style="--c:var(--pink)">وقت الانتظار</span><b>الأرقام بالمللي ثانية</b></div>
+</section>
+
+<section>
+<h2>التوقع والنتيجة</h2>
+<div class="scroll"><table class="num">
+<thead><tr><th rowspan="2">عدد المستخدمين</th><th colspan="2">السرعة (طلب في الثانية)</th><th colspan="2">الوقت المتوسط (مللي ثانية)</th><th rowspan="2"><bdi>P99</bdi></th><th rowspan="2">الفاشل</th></tr>
+<tr><th>توقعي</th><th>النتيجة</th><th>توقعي</th><th>النتيجة</th></tr></thead>
+<tbody>
+<tr><td>5</td><td>50</td><td>50</td><td>100</td><td>100</td><td>110</td><td>0 من 740</td></tr>
+<tr><td>10</td><td>100</td><td>100</td><td>100</td><td>100</td><td>101</td><td>0 من 1500</td></tr>
+<tr><td>50</td><td>100</td><td>100</td><td class="miss">300</td><td class="miss">500</td><td>510</td><td>0 من 1540</td></tr>
+<tr><td>500</td><td>100</td><td>100</td><td class="miss">2550</td><td class="miss">5020</td><td>5050 *</td><td>0 من 1980</td></tr>
+</tbody></table></div>
+<p style="margin-top:16px">الخانات الملونة هي اللي توقعي فيها طلع غلط. «الوقت المتوسط» هنا هو الـ <bdi>median</bdi>.</p>
+<p>* الرقم ده محتاج تأكيد. كان مكتوب 1.05 ثانية، وده مستحيل لأن الـ <bdi>P99</bdi> مايقلش عن الـ <bdi>median</bdi>.</p>
+</section>
+
+<section style="background:var(--pink)">
+<h2>ليه توقعي طلع غلط؟</h2>
+<p>حسبت كأن الطلبات وصلت مرة واحدة وخلاص. لكن <bdi>k6</bdi> بيضغط باستمرار: كل مستخدم أول ما طلبه يخلص بيرجع يقف في آخر الطابور، فبيستنى الطابور كله كل مرة.</p>
+<p><b>القانون (<bdi>Little's Law</bdi>):</b> الوقت = عدد المستخدمين ÷ السرعة</p>
+<style>.calc{display:flex;flex-wrap:wrap;gap:12px 56px}.calc b{display:block;font-size:34px;line-height:1.4}</style>
+<div class="calc"><div><b>0.5 ثانية</b>50 مستخدم ÷ 100</div><div><b>5 ثواني</b>500 مستخدم ÷ 100</div></div>
+</section>
+
+<section>
+<h2>الحلول وتمن كل حل</h2>
+<table><thead><tr><th>الحل</th><th>بيعمل إيه؟</th><th>التمن</th></tr></thead><tbody>
+<tr><td><b>نسرّع الشغل</b><br><bdi>Index</bdi></td><td>المكان يفضى أسرع</td><td>مساحة أكتر وكتابة أبطأ</td></tr>
+<tr><td><b>نقلل الطلبات</b><br><bdi>Cache</bdi></td><td>طلبات أقل توصل للداتابيز</td><td>الداتا ممكن تبقى قديمة</td></tr>
+<tr><td><b>نزود الأماكن</b><br><bdi>Slots</bdi></td><td>طلبات أكتر تشتغل مع بعض</td><td>ضغط أكبر على الداتابيز</td></tr>
+<tr><td><b>نرفض الزيادة بدري</b><br><bdi>429 / 503</bdi></td><td>الطابور مايكبرش</td><td>جزء من المستخدمين بياخد رفض</td></tr>
+</tbody></table>
+</section>
+
+<section style="padding-top:0">
+<h2>ليه مانزودش سيرفرات على طول؟</h2>
+<p><b>سيرفر أقوى (<bdi>Vertical</bdi>):</b> مش هيفرق، لأن الطلبات مستنية مكان يفضى، مش مستنية المعالج.</p>
+<p><b>سيرفرات أكتر (<bdi>Horizontal</bdi>):</b> الداتابيز واحدة للكل، فالطابور هيتنقل ليها.</p>
+</section>
+
+<script>{
+const d=[[5,100],[10,100],[50,500],[500,5020]];
+document.getElementById('bars').innerHTML=d.map(([v,t])=>`<div class="row"><span>${v} ${v>10?"مستخدم":"مستخدمين"}</span><div class="track"><div class="bar" style="width:${t/5020*74}%"><i class="work" style="width:${100/t*100}%"></i><i class="wait" style="flex:1"></i></div><b>${t}</b></div></div>`).join('')
+}</script>
+</body></html>
