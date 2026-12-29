@@ -1,0 +1,23 @@
+name: url-shortener-lab
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: src/UrlShortener.Api/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      QueueingLab__Slots: 10
+      QueueingLab__WorkMs: 100
+    cpus: 2
+
+  # Not started by "up". Run it with: docker compose run --rm k6 run /scripts/<file>.js
+  k6:
+    image: grafana/k6:1.0.0
+    profiles: ["load"]
+    environment:
+      BASE_URL: http://api:8080
+    volumes:
+      - ./load:/scripts:ro
+    cpus: 4
